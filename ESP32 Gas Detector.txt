@@ -1,0 +1,112 @@
+/* * Project: Smart Gas Monitoring Kelompok 2
+ * Deskripsi: Ambang batas 350 & Pembacaan stabil (Smoothing)
+ */
+
+#define BLYNK_TEMPLATE_ID "TMPL6YLqapmMo"
+#define BLYNK_TEMPLATE_NAME "Gas monitoring"
+#define BLYNK_AUTH_TOKEN "KAg48TOOx0i_OCHW-d_nmoEfWnWiMW4n"
+
+#include <WiFi.h>
+#include <BlynkSimpleEsp32.h>
+#include <Wire.h> 
+#include <LiquidCrystal_I2C.h> 
+
+// Konfigurasi WiFi
+char auth[] = BLYNK_AUTH_TOKEN;
+char ssid[] = "Y";
+char pass[] = "11111111";
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+const int GAS_SENSOR_PIN = 34; 
+const int BUZZER_PIN = 14;     
+BlynkTimer timer;
+
+bool isNotified = false; 
+
+// Fungsi untuk membuat suara sirine melengking
+void suaraSirine() {
+  for (int hz = 2000; hz <= 4000; hz += 50) {
+    tone(BUZZER_PIN, hz);
+    delay(5); 
+  }
+  for (int hz = 4000; hz >= 2000; hz -= 50) {
+    tone(BUZZER_PIN, hz);
+    delay(5);
+  }
+}
+
+// Fungsi untuk membaca sensor dengan lebih stabil
+int getStableGasReading() {
+  long sum = 0;
+  int samples = 50; 
+  for (int i = 0; i < samples; i++) {
+    sum += analogRead(GAS_SENSOR_PIN);
+    delay(2); 
+  }
+  return sum / samples;
+}
+
+void sendData() {
+  int gasValue = getStableGasReading();
+  Blynk.virtualWrite(V1, gasValue);
+
+  // Ambang batas sekarang 350
+  if (gasValue >= 350) { 
+    Blynk.virtualWrite(V2, "BAHAYA!");
+    if (!isNotified) {
+      Blynk.logEvent("gas_terdeteksi", "Peringatan! Terdeteksi Kebocoran Gas!");
+      isNotified = true; 
+    }
+  } else {
+    Blynk.virtualWrite(V2, "AMAN");
+    isNotified = false; 
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(GAS_SENSOR_PIN, INPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+
+  lcd.init();
+  lcd.backlight();
+  lcd.setCursor(0, 0);
+  lcd.print("   KELOMPOK 2   ");
+  lcd.setCursor(0, 1);
+  lcd.print("Connecting...");
+
+  Blynk.begin(auth, ssid, pass);
+  
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("  SYSTEM READY  ");
+  delay(2000);
+  
+  timer.setInterval(1000L, sendData);
+}
+
+void loop() {
+  Blynk.run();
+  timer.run();
+
+  int gasValue = getStableGasReading();
+  
+  lcd.setCursor(0, 0);
+  lcd.print("Gas Level: ");
+  lcd.print(gasValue);
+  lcd.print("   "); 
+
+  // Jika menyentuh angka 350 maka bunyi sirine
+  if (gasValue >= 350) { 
+    lcd.setCursor(0, 1);
+    lcd.print("STATUS: BAHAYA! ");
+    suaraSirine(); 
+  } else {
+    lcd.setCursor(0, 1);
+    lcd.print("STATUS: AMAN    ");
+    noTone(BUZZER_PIN);
+    digitalWrite(BUZZER_PIN, LOW);
+  }
+  
+  delay(200); 
+}
